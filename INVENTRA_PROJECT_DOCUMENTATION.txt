@@ -1,0 +1,627 @@
+================================================================================
+INVENTRA — ENTERPRISE INVENTORY & SUPPLY CHAIN MANAGEMENT SYSTEM
+COMPLETE TECHNICAL & PROJECT HANDOVER DOCUMENTATION
+================================================================================
+
+Team Members:
+  - Ved Vishnu Marathe
+  - Sahil Kabita
+  - Pavani Prasad
+
+Purpose of This Document:
+  This document is a complete end-to-end technical reference for the Inventra
+  Inventory Management System. It covers system architecture, tech stack,
+  relational database design (3NF/BCNF), SQL views and analytical queries,
+  ACID transaction workflows, REST API endpoints, UI/UX design system,
+  module-by-module features, deployment setup, and suggested outlines for
+  preparing the project report and presentation (PPT).
+
+================================================================================
+1. PROJECT OVERVIEW & PROBLEM STATEMENT
+================================================================================
+
+Inventra is a full-stack, production-grade Inventory, Procurement, Sales, and
+Warehouse Analytics web application built with Next.js (App Router), TypeScript,
+Tailwind CSS, Framer Motion, and MySQL 8.0.
+
+Key Problems Solved:
+  1. Fragmented stock tracking across categories, brands, suppliers, and
+     warehouse zones.
+  2. Risk of overselling items or losing stock consistency during simultaneous
+     customer orders and purchase deliveries.
+  3. Lack of visibility into supplier delivery schedules (order dates vs.
+     expected/actual delivery dates) and procurement spend.
+  4. Absence of an auditable stock movement ledger linking every inventory
+     delta back to a purchase order, customer sale, return, or manual audit.
+  5. Manual reporting workflows instead of real-time valuation charts and
+     exportable monthly/annual PDF executive statements.
+
+Core Capabilities:
+  - Full CRUD for Products, Categories, Suppliers, Purchase Orders, and Sales.
+  - Real-time stock health monitoring against SKU-level reorder thresholds.
+  - Atomic MySQL transactions (with row-level FOR UPDATE locking) for PO
+    receiving, sales fulfillment, storefront checkout, and stock adjustments.
+  - Immutable stock_movements audit log recording all inbound/outbound changes.
+  - Interactive analytics dashboard, visual charts, and downloadable PDF reports.
+  - Customer-facing e-commerce Storefront Demo (/storefront-demo) wired directly
+    to live warehouse stock and /api/sales.
+  - Global keyboard command palette (Ctrl+K / Cmd+K) for fast navigation and
+    SKU lookup.
+
+================================================================================
+2. TECHNOLOGY STACK & DEPENDENCIES
+================================================================================
+
+Framework & Language:
+  - Next.js 14.2.5 (App Router: server + client components + API Route Handlers)
+  - React 18.3.1 & React DOM 18.3.1
+  - TypeScript 5.4.5
+
+Styling, Icons & Motion:
+  - Tailwind CSS 3.4.4 (+ PostCSS 8.4.38, Autoprefixer 10.4.19)
+  - Framer Motion 11.3.8 (animations, spring transitions, layoutId tabs)
+  - Lucide React 0.395.0 (crisp operational iconography)
+  - clsx 2.1.1 (conditional utility class composition)
+  - Fonts: Inter (UI/sans-serif) & JetBrains Mono (SKUs, IDs, tabular numbers)
+
+Database & Connectivity:
+  - MySQL 8.0 (InnoDB engine with CHECK constraints, FKs, and SQL Views)
+  - mysql2 3.9.7 (mysql2/promise driver with global singleton connection pool)
+  - next.config.js sets experimental.serverComponentsExternalPackages: ['mysql2']
+
+PDF Export & Utilities:
+  - jspdf 4.2.1 & jspdf-autotable 5.0.9 (client-side multi-section PDF export)
+  - date-fns 3.6.0 (date helpers)
+
+Tooling & Quality:
+  - ESLint 8.57.0 + eslint-config-next 14.2.5
+  - npm scripts: dev, build, start, lint
+
+================================================================================
+3. PROJECT DIRECTORY STRUCTURE
+================================================================================
+
+Root Configuration:
+  - .env.local                  Local MySQL credentials (git-ignored)
+  - .env.local.example          Template listing DB_HOST, DB_PORT, DB_USER,
+                                DB_PASSWORD, DB_NAME, optional DB_SSL flags
+  - .gitignore                  Excludes node_modules, .next, .env*.local, etc.
+  - next.config.js              Marks mysql2 as external server package
+  - tailwind.config.js          Custom palette, fonts, shadows
+  - tsconfig.json               Strict TypeScript config with @/* path alias
+  - package.json                Dependencies and npm scripts
+  - README.md                   Quick start guide
+
+SQL Scripts (sql/):
+  - sql/01_schema.sql           Database creation, 9 normalized tables, keys,
+                                cascades, and CHECK constraints
+  - sql/02_views.sql            4 reporting & summary views
+  - sql/03_seed.sql             136 realistic seed rows across all tables
+  - sql/04_queries.sql          12 analytical SQL queries (Q1-Q12)
+
+Public Assets (public/images/products/):
+  - 20 real-life / studio product photographs (.jpg), one per seeded SKU:
+    el-001.jpg .. el-004.jpg, os-001.jpg .. os-003.jpg,
+    fu-001.jpg .. fu-003.jpg, it-001.jpg .. it-002.jpg,
+    pk-001.jpg .. pk-002.jpg, cl-001.jpg .. cl-002.jpg,
+    se-001.jpg .. se-002.jpg, nw-001.jpg .. nw-002.jpg
+
+Database & Utilities (src/lib/, src/types/):
+  - src/lib/db.ts               Singleton MySQL pool + query/queryOne helpers +
+                                formatDbError() + optional TLS/SSL support
+  - src/lib/pdfExport.ts        Executive Monthly/Annual PDF generator
+  - src/types/index.ts          Shared TypeScript interfaces matching DB views
+
+Shared Components (src/components/):
+  - AppShell.tsx                Responsive layout shell, mobile bar, Cmd+K hook
+  - Sidebar.tsx                 Dark charcoal navigation sidebar + Storefront link
+  - CommandPalette.tsx          Ctrl+K / Cmd+K global search & quick actions
+  - MotionPrimitives.tsx        AnimatedNumber, AnimatedBar, AnimatedTabs,
+                                PageTransition, CascadeRow, StockHealthMeter,
+                                FilterToggleButton, CollapsibleFilterPanel
+  - Charts.tsx                  CategoryValuationDonut, MonthlyTrendChart,
+                                InventoryHealthChart
+  - Badge.tsx                   Semantic status & stock health badges
+  - Drawer.tsx                  Animated slide-over side drawer for forms/details
+  - ConfirmModal.tsx            Animated confirmation dialog for destructive actions
+  - Toast.tsx                   Slide-in feedback notification banner
+  - UI.tsx                      PageHeader, KPICard, LoadingSpinner, ErrorBanner,
+                                EmptyState
+
+Frontend Pages (src/app/):
+  - src/app/layout.tsx          Root metadata, fonts, AppShell wrapper
+  - src/app/globals.css         Tailwind layers & custom utility classes
+  - src/app/page.tsx            Operations Dashboard (/)
+  - src/app/products/page.tsx   Products Catalog (/products)
+  - src/app/suppliers/page.tsx  Suppliers Directory (/suppliers)
+  - src/app/purchases/page.tsx  Purchase Orders (/purchases)
+  - src/app/sales/page.tsx      Sales Orders (/sales)
+  - src/app/stock/page.tsx      Stock Levels & Movement Audit (/stock)
+  - src/app/reports/page.tsx    Reports, Charts & PDF Export (/reports)
+  - src/app/storefront-demo/page.tsx
+                                Customer E-Commerce Storefront Demo
+  - src/app/storefront-demo/OrderSuccessModal.tsx
+                                Animated checkout confirmation receipt popup
+
+API Route Handlers (src/app/api/):
+  - /api/dashboard/route.ts
+  - /api/categories/route.ts
+  - /api/products/route.ts & /api/products/[id]/route.ts
+  - /api/suppliers/route.ts & /api/suppliers/[id]/route.ts
+  - /api/purchases/route.ts, /api/purchases/[id]/route.ts,
+    & /api/purchases/[id]/receive/route.ts
+  - /api/sales/route.ts & /api/sales/[id]/route.ts
+  - /api/stock/route.ts & /api/stock/adjust/route.ts
+  - /api/movements/route.ts
+  - /api/reports/route.ts
+
+================================================================================
+4. DATABASE DESIGN & NORMALIZATION (MYSQL 8.0 — inventory_db)
+================================================================================
+
+Database Name: inventory_db (utf8mb4 / utf8mb4_unicode_ci)
+
+Normalization (3NF / BCNF):
+  - First Normal Form (1NF): Every column holds atomic values; repeating order
+    line items are separated out of purchases and sales into purchase_items and
+    sale_items.
+  - Second Normal Form (2NF): All non-key attributes depend on the entire
+    primary key (every table uses a single surrogate AUTO_INCREMENT INT PK, so
+    no partial dependencies exist).
+  - Third Normal Form (3NF) & BCNF: Transitive dependencies are eliminated:
+    * Category descriptions live in categories (linked via category_id), not in
+      products.
+    * Supplier contact/city metadata lives in suppliers (linked via
+      primary_supplier_id / supplier_id), not duplicated per product or PO.
+    * Warehouse stock quantities & zones live in a dedicated 1:1 stock_levels
+      table, separating catalog attributes from live mutable warehouse counts.
+    * Computed metrics (margins, stock valuations, available_qty, stock_status,
+      supplier order counts/spend, category revenue/profit) are derived cleanly
+      at query/view time in sql/02_views.sql rather than stored redundantly.
+    * Every determinant in every table is a candidate key (PK or UNIQUE key),
+      satisfying Boyce-Codd Normal Form (BCNF).
+
+Tables & Constraints (sql/01_schema.sql):
+
+  1. categories
+     - category_id   INT AUTO_INCREMENT PK (pk_categories)
+     - category_name VARCHAR(100) NOT NULL UNIQUE (uq_category_name)
+     - description   TEXT
+     - created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+  2. suppliers
+     - supplier_id    INT AUTO_INCREMENT PK (pk_suppliers)
+     - supplier_name  VARCHAR(150) NOT NULL
+     - contact_person VARCHAR(100)
+     - phone          VARCHAR(20) UNIQUE (uq_supplier_phone)
+     - email          VARCHAR(150) UNIQUE (uq_supplier_email)
+     - city           VARCHAR(100)
+     - is_active      TINYINT(1) NOT NULL DEFAULT 1
+
+  3. products
+     - product_id          INT AUTO_INCREMENT PK (pk_products)
+     - sku_code            VARCHAR(50) NOT NULL UNIQUE (uq_sku_code)
+     - product_name        VARCHAR(200) NOT NULL
+     - brand_name          VARCHAR(120) NOT NULL DEFAULT 'Generic'
+     - category_id         INT NOT NULL -> FK categories(category_id) ON DELETE RESTRICT
+     - primary_supplier_id INT -> FK suppliers(supplier_id) ON DELETE SET NULL
+     - image_url           VARCHAR(500)
+     - unit_price          DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (>= 0)
+     - cost_price          DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (>= 0)
+     - reorder_level       INT NOT NULL DEFAULT 10 CHECK (>= 0)
+     - status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+                           CHECK (status IN ('ACTIVE','DISCONTINUED'))
+     - created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+  4. stock_levels (1-to-1 with products)
+     - stock_id         INT AUTO_INCREMENT PK (pk_stock_levels)
+     - product_id       INT NOT NULL UNIQUE -> FK products(product_id) ON DELETE CASCADE
+     - quantity_on_hand INT NOT NULL DEFAULT 0 CHECK (>= 0)
+     - reserved_qty     INT NOT NULL DEFAULT 0 CHECK (>= 0)
+     - warehouse_zone   VARCHAR(20) NOT NULL DEFAULT 'ZONE-A'
+     - last_updated     TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+
+  5a. purchases (PO header)
+     - purchase_id            INT AUTO_INCREMENT PK (pk_purchases)
+     - supplier_id            INT NOT NULL -> FK suppliers(supplier_id) ON DELETE RESTRICT
+     - purchase_date          DATE NOT NULL
+     - expected_delivery_date DATE
+     - delivered_date         DATE
+     - status                 VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                              CHECK (status IN ('PENDING','RECEIVED','CANCELLED'))
+     - total_amount           DECIMAL(14,2) NOT NULL DEFAULT 0.00
+     - notes                  TEXT
+     - created_at             TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+  5b. purchase_items (PO line items; resolves M:N between purchases & products)
+     - purchase_item_id INT AUTO_INCREMENT PK (pk_purchase_items)
+     - purchase_id      INT NOT NULL -> FK purchases(purchase_id) ON DELETE CASCADE
+     - product_id       INT NOT NULL -> FK products(product_id) ON DELETE RESTRICT
+     - quantity         INT NOT NULL CHECK (quantity > 0)
+     - unit_cost        DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (unit_cost >= 0)
+
+  6a. sales (Sales order header)
+     - sale_id        INT AUTO_INCREMENT PK (pk_sales)
+     - customer_name  VARCHAR(200) NOT NULL
+     - sale_date      DATE NOT NULL
+     - payment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                      CHECK (payment_status IN ('PAID','PENDING','REFUNDED'))
+     - total_amount   DECIMAL(14,2) NOT NULL DEFAULT 0.00
+     - notes          TEXT
+     - created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+  6b. sale_items (Sales line items; resolves M:N between sales & products)
+     - sale_item_id  INT AUTO_INCREMENT PK (pk_sale_items)
+     - sale_id       INT NOT NULL -> FK sales(sale_id) ON DELETE CASCADE
+     - product_id    INT NOT NULL -> FK products(product_id) ON DELETE RESTRICT
+     - quantity      INT NOT NULL CHECK (quantity > 0)
+     - selling_price DECIMAL(12,2) NOT NULL DEFAULT 0.00 CHECK (selling_price >= 0)
+
+  7. stock_movements (Immutable inventory audit ledger)
+     - movement_id     INT AUTO_INCREMENT PK (pk_stock_movements)
+     - product_id      INT NOT NULL -> FK products(product_id) ON DELETE CASCADE
+     - movement_type   VARCHAR(30) NOT NULL CHECK (movement_type IN
+                       ('PURCHASE_IN','SALE_OUT','ADJUSTMENT_IN','ADJUSTMENT_OUT','RETURN_IN'))
+     - quantity_change INT NOT NULL (positive for inbound, negative for outbound)
+     - reference_note  VARCHAR(255)
+     - created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+Relationships Summary:
+  - categories (1) ──── (N) products            [ON DELETE RESTRICT]
+  - suppliers  (1) ──── (N) products            [ON DELETE SET NULL]
+  - suppliers  (1) ──── (N) purchases           [ON DELETE RESTRICT]
+  - products   (1) ──── (1) stock_levels        [ON DELETE CASCADE]
+  - products   (1) ──── (N) stock_movements     [ON DELETE CASCADE]
+  - purchases  (1) ──── (N) purchase_items      [ON DELETE CASCADE]
+  - products   (1) ──── (N) purchase_items      [ON DELETE RESTRICT]
+  - sales      (1) ──── (N) sale_items          [ON DELETE CASCADE]
+  - products   (1) ──── (N) sale_items          [ON DELETE RESTRICT]
+
+================================================================================
+5. SQL VIEWS, ANALYTICAL QUERIES & SEED DATA
+================================================================================
+
+Views (sql/02_views.sql):
+  1. vw_low_stock_alerts
+     Filters active products where quantity_on_hand <= reorder_level, computes
+     shortage = (reorder_level - quantity_on_hand), classifies stock_status
+     ('OUT_OF_STOCK' / 'LOW_STOCK' / 'IN_STOCK'), sorted by shortage DESC.
+
+  2. vw_product_inventory_summary
+     Joins products, stock_levels, categories, and suppliers (LEFT JOIN).
+     Computes margin, margin_pct, available_qty (quantity_on_hand - reserved_qty),
+     stock_value_cost, stock_value_retail, and stock_status.
+
+  3. vw_supplier_purchase_summary
+     Aggregates purchases per supplier using LEFT JOIN + GROUP BY: total_orders,
+     received_orders, pending_orders, cancelled_orders, total_spend,
+     avg_order_value, last_order_date, last_delivery_date (delivered_date or
+     expected_delivery_date when PENDING), last_delivered_date, and
+     next_expected_delivery.
+
+  4. vw_sales_performance_by_category
+     Joins categories -> products -> sale_items -> sales (LEFT JOINs) to compute
+     total_sales, units_sold, total_revenue, total_cogs, gross_profit,
+     profit_margin_pct, and avg_selling_price per category.
+
+Analytical Queries (sql/04_queries.sql — 12 Queries):
+  - Q1: Total inventory value by category (cost vs. retail, GROUP BY, SUM, COUNT)
+  - Q2: Products below reorder level / shortage calculation (JOIN, WHERE, ORDER BY)
+  - Q3: Top 5 best-selling products by revenue excluding REFUNDED (AVG, LIMIT 5)
+  - Q4: Monthly purchase spend per supplier using DATE_FORMAT('%Y-%m')
+  - Q5: Average sale order value & total volume grouped by payment_status
+  - Q6: Products never sold using NOT IN subquery on sale_items
+  - Q7: Gross profit & margin % per product on PAID sales (HAVING gross_profit > 0)
+  - Q8: High-spend suppliers with RECEIVED orders > Rs. 50,000 (HAVING)
+  - Q9: Parameterized stock movement audit trail for a specific product_id
+  - Q10: 4-table JOIN customer-wise sales ledger (sales -> sale_items -> products -> categories)
+  - Q11: Inbound vs. outbound stock movement ratio per product using two nested
+         derived-table subqueries (inb & outb) joined via LEFT JOIN
+  - Q12: Single-row executive dashboard KPI query combining 6 scalar subqueries
+
+Seed Dataset (sql/03_seed.sql — 136 Total Rows):
+  - categories:      8 rows (Electronics, Office Supplies, Furniture, Industrial
+                     Tools, Packaging, Cleaning Supplies, Safety Equipment, Networking)
+  - suppliers:       10 rows across major Indian cities (9 active, 1 inactive)
+  - products:        20 rows with realistic brands (JBL, Anker, Keychron, Logitech,
+                     JK Paper, Reynolds, Camlin, Featherlite, Steelcase, Godrej
+                     Interio, Bosch, Mitutoyo, PackRight, AeroPack, Lizol Pro,
+                     Scotch-Brite, Karam, 3M, TP-Link, D-Link) and local .jpg photos
+  - stock_levels:    20 rows (1:1 per SKU across ZONE-A to ZONE-D; 4 low-stock SKUs)
+  - purchases:       8 POs (4 RECEIVED, 3 PENDING with expected dates, 1 CANCELLED)
+  - purchase_items:  18 rows
+  - sales:           10 orders (6 PAID, 3 PENDING, 1 REFUNDED)
+  - sale_items:      22 rows
+  - stock_movements: 20 audit rows covering PURCHASE_IN, SALE_OUT, RETURN_IN,
+                     ADJUSTMENT_IN, ADJUSTMENT_OUT
+
+================================================================================
+6. DATABASE CONNECTION POOL & ACID TRANSACTIONS (src/lib/db.ts & APIs)
+================================================================================
+
+Connection Pool (src/lib/db.ts):
+  - Uses globalThis._mysqlPool singleton pattern so hot-reloading in Next.js
+    development does not exhaust MySQL connection slots.
+  - Pool settings: connectionLimit: 10, waitForConnections: true, queueLimit: 0,
+    dateStrings: true (prevents timezone shifts on DATE columns),
+    decimalNumbers: true (returns MySQL DECIMAL columns as JS numbers).
+  - Optional TLS/SSL: Activated when DB_SSL=true (with configurable
+    DB_SSL_REJECT_UNAUTHORIZED) for cloud-hosted MySQL instances.
+  - All SQL values use parameterized placeholders (?) to prevent SQL injection.
+  - Sorting uses strict server-side whitelisted SORT_MAP dictionaries (never raw
+    user strings interpolated into ORDER BY).
+  - formatDbError() translates MySQL error codes (ER_DUP_ENTRY,
+    ER_ROW_IS_REFERENCED_2, ER_NO_REFERENCED_ROW_2, ER_CHECK_CONSTRAINT_VIOLATED,
+    ECONNREFUSED, ER_ACCESS_DENIED_ERROR, ER_BAD_DB_ERROR) into clear messages.
+
+Key Atomic ACID Transactions:
+  1. Receiving a Purchase Order (POST /api/purchases/[id]/receive):
+     - Begins transaction and locks the PO row with SELECT ... FOR UPDATE.
+     - Rejects if PO is not PENDING.
+     - Loops through purchase_items: increments stock_levels.quantity_on_hand
+       and inserts PURCHASE_IN row in stock_movements.
+     - Updates purchase status = 'RECEIVED' and delivered_date = CURDATE().
+     - Commits (or rolls back completely on error).
+
+  2. Creating a Sale / Storefront Checkout (POST /api/sales):
+     - Begins transaction.
+     - Locks each item's stock row with SELECT quantity_on_hand, reserved_qty
+       FROM stock_levels WHERE product_id=? FOR UPDATE.
+     - Verifies available = quantity_on_hand - reserved_qty >= requested qty.
+     - Inserts sales header + sale_items rows, decrements quantity_on_hand, and
+       inserts SALE_OUT (negative quantity_change) in stock_movements.
+     - Rolls back cleanly if any line item fails stock validation.
+
+  3. Stock Adjustment (POST /api/stock/adjust):
+     - Supports ADJUSTMENT_IN, ADJUSTMENT_OUT, RETURN_IN.
+     - Locks stock_levels FOR UPDATE on outbound adjustments to block negative stock.
+     - Updates stock_levels and records stock_movements in one transaction.
+
+  4. Product Creation (POST /api/products):
+     - Inserts into products, creates matching 1:1 row in stock_levels, and logs
+       initial OPENING stock as ADJUSTMENT_IN if initial_qty > 0.
+
+================================================================================
+7. REST API ENDPOINTS REFERENCE (src/app/api/...)
+================================================================================
+
+1. GET /api/dashboard
+   Returns executive KPIs, top 10 low-stock alerts, category sales summary,
+   top 5 selling products, and 8 most recent stock movements.
+
+2. GET, POST /api/categories
+   Lists categories ordered alphabetically; creates new categories.
+
+3. GET, POST /api/products | PUT, DELETE /api/products/[id]
+   - Filters: search (name/SKU/brand/supplier), category, brand, supplier, zone,
+     status (ACTIVE/DISCONTINUED), stock_status (IN_STOCK/LOW_STOCK/OUT_OF_STOCK).
+   - Sorting (SORT_MAP): newest, id_asc, name_asc, name_desc, sku_asc, brand_asc,
+     stock_asc, stock_desc, price_asc, price_desc, cost_asc, value_asc,
+     margin_asc, margin_desc.
+
+4. GET, POST /api/suppliers | PUT, DELETE /api/suppliers/[id]
+   - Queries vw_supplier_purchase_summary.
+   - Filters: search (name/city/contact/email/phone), active (1/0), city,
+     delivery_status (pending/settled/none).
+   - Sorting (SUPPLIER_SORT_MAP): name_asc, name_desc, id_asc, city_asc,
+     delivery_asc, order_date_asc, order_date_desc, spend_asc, spend_desc,
+     orders_asc, orders_desc, pending_desc.
+
+5. GET, POST /api/purchases | GET, PUT, DELETE /api/purchases/[id]
+   POST /api/purchases/[id]/receive
+   - Filters: search (supplier/notes/PO-#), status, supplier, date_from, date_to.
+   - Sorting: date_desc, delivery_asc, total_desc, total_asc.
+   - Handles creating PENDING or immediately RECEIVED POs, receiving pending POs,
+     cancelling, and deleting unreceived/cancelled POs.
+
+6. GET, POST /api/sales | GET, PUT, DELETE /api/sales/[id]
+   - Filters: search (customer/notes/S-#), status (PAID/PENDING/REFUNDED),
+     amount_tier (small < 25k, medium 25k-75k, large > 75k), date_from, date_to.
+   - Sorting: date_desc, date_asc, total_desc, total_asc.
+   - PUT supports settling PENDING -> PAID or processing REFUNDED orders
+     (restoring stock via RETURN_IN).
+
+7. GET /api/stock & POST /api/stock/adjust
+   - Filters: search, zone, category, stock_status.
+   - Sorting: default, stock_asc, stock_desc, avail_asc, value_desc, shortage_desc.
+
+8. GET /api/movements
+   - Filters: product_id, movement_type, direction (in/out), date_from, date_to,
+     search.
+   - Sorting: newest, oldest, qty_desc.
+
+9. GET /api/reports
+   - Query params: period ('all' | 'monthly' | 'annual'), month (YYYY-MM),
+     year (YYYY).
+   - Returns: stockValue, categoryBreakdown, salesVsPurchases, purchaseSummary,
+     profitByCategory, supplierSummary, salesLineReport, monthlyTrend (sales vs.
+     procurement grouped by YYYY-MM), stockHealthDistribution, lowStockAlerts,
+     availableMonths, availableYears.
+
+================================================================================
+8. FRONTEND PAGES & FEATURE WALKTHROUGH
+================================================================================
+
+1. Operations Dashboard (/):
+   - 6 animated KPI cards (Active Products, Active Suppliers, Stock Value at cost,
+     Paid Sales Revenue, Received Purchases, Low-Stock SKUs).
+   - Financial Overview animated comparison bars, Top Products by Revenue,
+     Sales by Category bars, Low-Stock Alert table with quick reorder cue, and
+     Recent Stock Movements stream.
+   - Quick header shortcuts to create a Purchase Order or New Sale.
+
+2. Products Catalog (/products):
+   - Serial numbered (#) table with product thumbnail, product name, brand badge,
+     SKU code, category, primary supplier, cost, selling price, margin %,
+     on-hand quantity + StockHealthMeter progress bar, stock value, status,
+     availability badge, and warehouse zone.
+   - Collapsible filter bar toggled via Filters button (Category, Brand, Supplier,
+     Stock status, Zone, Product status, and 14 Order By options grouped into
+     Ascending Order and Descending Order).
+   - Slide-over Drawer to Add/Edit products (including brand & primary supplier),
+     Add Category modal, and ConfirmModal for safe deletion.
+
+3. Suppliers Directory (/suppliers):
+   - Card grid with serial badges (#01, #02...), Active/Inactive badges, city,
+     phone, email, Order Date & Delivery/Expected Delivery Date strip,
+     total orders, pending POs count, and total procurement spend.
+   - Collapsible filter bar (Status, City, Delivery State, and 12 Order By
+     options including Name A->Z, ID Ascending, City A->Z, Delivery Date
+     Ascending, Order Date Ascending, Total Spend Ascending, Total Orders Ascending).
+   - Slide-over Drawer to register or edit suppliers.
+
+4. Purchase Orders (/purchases):
+   - Serial-numbered PO ledger with supplier, PO date, expected/actual delivery
+     date, status badge, total cost, and notes.
+   - Collapsible filters (Status, Supplier, Date From/To, Sort).
+   - Multi-line PO creation drawer, PO Details viewer drawer, one-click
+     "Receive" action (with confirmation modal), Cancel, and Delete.
+
+5. Sales Orders (/sales):
+   - Serial-numbered sales ledger with customer name, date, payment status,
+     total amount, and notes.
+   - Collapsible filters (Payment Status, Order Tier, Date Range, Sort).
+   - Multi-line Sale creation drawer with automatic unit price population and
+     real-time stock validation; Order Details drawer; Mark Paid / Refund actions.
+
+6. Stock & Audit Movements (/stock):
+   - AnimatedTabs switching between "Stock Levels" and "Audit Movements".
+   - Stock Levels view shows on-hand, reserved, available, reorder threshold,
+     StockHealthMeter, warehouse zone, and quick "Adjust" action per SKU.
+   - Audit Movements view lists immutable chronological changes (+in / -out)
+     with movement type badges and reference notes.
+   - Collapsible filters for both tabs + Stock Adjustment slide-over drawer.
+
+7. Reports & Executive Analytics (/reports):
+   - Period Selector: All-Time Cumulative, Monthly (YYYY-MM), or Annual (YYYY).
+   - Interactive Data Visualizations (src/components/Charts.tsx):
+     1) Stock Valuation by Category (Interactive Donut Chart with hover slice
+        highlight & percentage breakdown)
+     2) Monthly Sales vs. Procurement (Grouped Bar/Column Chart with dark
+        tooltip readout)
+     3) Inventory Health Distribution (Proportional stacked bar + per-status bars)
+   - 4 Animated Tabs: Overview, Categories (valuation + gross profit), Suppliers
+     (spend & delivery performance), Sales Ledger (searchable item-level ledger).
+   - Export PDF Report button (src/lib/pdfExport.ts): Generates an executive PDF
+     ("Inventra — Inventory & Operations Report") with header banner, KPI summary
+     grid, Category Valuation & Profit table, Supplier Procurement Summary,
+     Low-Stock Reorder Alerts, page numbering, and filename
+     inventra-report-<period>.pdf.
+
+8. Storefront Demo (/storefront-demo):
+   - Separated at the bottom of the sidebar under "External Simulation" to
+     represent an external customer checkout portal.
+   - Displays all 20 product cards with real .jpg photos inside clean white
+     framing (object-contain), brand badge, category, unit price, and live
+     available warehouse stock.
+   - Search bar + collapsible category/brand/in-stock/sort filter bar + quick
+     category pills.
+   - Shopping bag panel with quantity +/- controls, customer name, delivery
+     address, payment method (UPI/Card Paid or Cash on Delivery), and Place Order.
+   - Executes live POST /api/sales transaction and launches OrderSuccessModal
+     with an animated checkmark, order ID, itemized receipt, and direct link to
+     inspect the created order in /sales.
+
+================================================================================
+9. UI/UX DESIGN SYSTEM, MOTION & ACCESSIBILITY
+================================================================================
+
+Color Palette (Industrial-Editorial Operations Aesthetic):
+  - Light Canvas Surfaces: #F8F7F4 (page background), #FFFFFF (cards),
+    #F1EFEA (muted pills/tracks), #E8E5DE / #E2DDD6 (1px hairline borders)
+  - Dark Charcoal Sidebar & Headings: #0F1419 (sidebar/modal backdrop),
+    #161D24 (secondary dark surfaces), #111827 (primary ink)
+  - Primary Brand Accent: Forest Emerald #0F5132 & Emerald #10B981
+  - Semantic Status Colors:
+    * Healthy / Active / Received / Paid: Emerald (#D1FAE5 / #065F46 / #10B981)
+    * Low Stock / Pending: Warm Amber (#FEF3C7 / #92400E / #D97706)
+    * Out of Stock / Cancelled / Refunded: Burnt Terracotta (#FFEDD5 / #9A3412 / #C2410C)
+    * Manual In / Info: Blue (#EFF6FF / #1E40AF)
+
+Typography & Alignment:
+  - Inter for clean UI labels, headings, and tables.
+  - JetBrains Mono + Tailwind tabular-nums for SKUs, serial numbers, quantities,
+    INR currency amounts, margins, and dates so columns align vertically.
+
+Motion & Transitions (src/components/MotionPrimitives.tsx):
+  - PageTransition: Subtle 8px vertical settle (220ms).
+  - CascadeRow: Downward staggered row entrance (y: -10px -> 0, 28ms stagger
+    capped at 320ms, ease [0.22, 1, 0.36, 1]).
+  - AnimatedNumber: Smooth numeric count-up for dashboard & report KPIs.
+  - AnimatedBar / StockHealthMeter: Smooth width growth animations.
+  - AnimatedTabs & Sidebar Pill: Spring-physics layoutId indicator.
+  - CollapsibleFilterPanel & FilterToggleButton: Smooth expand/collapse bar
+    below the search row with rotating chevron and active filter counter badge.
+  - MotionConfig reducedMotion="user" in AppShell.tsx honors OS reduced-motion
+    preferences automatically.
+
+================================================================================
+10. SETUP, ENVIRONMENT & RAILWAY DEPLOYMENT
+================================================================================
+
+Local Setup:
+  1. Ensure MySQL 8.0 is running on localhost:3306.
+  2. Run SQL scripts in order inside MySQL Workbench or CLI:
+     sql/01_schema.sql -> sql/02_views.sql -> sql/03_seed.sql
+     (Optional verification: run analytical queries from sql/04_queries.sql)
+  3. Create .env.local from .env.local.example:
+       DB_HOST=localhost
+       DB_PORT=3306
+       DB_USER=root
+       DB_PASSWORD=<mysql_password>
+       DB_NAME=inventory_db
+  4. Install & run:
+       npm install
+       npm run dev      (development on http://localhost:3000)
+       npm run build && npm start   (production build & server)
+
+Cloud Deployment (Railway + MySQL):
+  - Project is configured for Railway with .gitignore protecting .env.local.
+  - Services:
+    1) Managed MySQL 8 service in Railway.
+    2) Next.js web service linked to the GitHub repository.
+  - Environment variables on the Next.js service:
+       DB_HOST=${{MySQL.MYSQLHOST}}
+       DB_PORT=${{MySQL.MYSQLPORT}}
+       DB_USER=${{MySQL.MYSQLUSER}}
+       DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}
+       DB_NAME=inventory_db
+       (Optional DB_SSL=true / DB_SSL_REJECT_UNAUTHORIZED=false if connecting
+        over external TLS proxy)
+  - Schema & Seed Import: Connect MySQL Workbench to Railway's MySQL public TCP
+    proxy endpoint and run 01_schema.sql, 02_views.sql, and 03_seed.sql.
+
+================================================================================
+11. SUGGESTED OUTLINE FOR REPORT & PPT
+================================================================================
+
+Suggested Report Chapters:
+  Chapter 1: Introduction (Title: Inventra, Problem Statement, Objectives, Scope)
+  Chapter 2: System Analysis & Architecture (Tech Stack, Next.js App Router +
+             MySQL Pool Architecture, Data Flow Diagram)
+  Chapter 3: Database Design & Normalization (ER Diagram, Relational Schema of
+             all 9 tables, Constraints, 1NF -> 2NF -> 3NF -> BCNF justification)
+  Chapter 4: SQL Implementation (Views from 02_views.sql, Analytical Queries
+             Q1-Q12 from 04_queries.sql, ACID Transaction Flows)
+  Chapter 5: Application Modules & UI Showcase (Screenshots & walkthrough of all
+             8 pages, Charts, PDF Export, Storefront Checkout, Command Palette)
+  Chapter 6: Testing, Verification & Deployment (Build checks, API transaction
+             tests, Railway + MySQL cloud deployment)
+  Chapter 7: Conclusion & Future Enhancements (Multi-warehouse transfers,
+             automated reorder alerts, role-based access control)
+
+Suggested PPT Slide Deck (12-14 Slides):
+  Slide 1:  Title Slide — Inventra: Enterprise Inventory Management System + Team
+  Slide 2:  Problem Statement & Motivation
+  Slide 3:  System Objectives & Key Features
+  Slide 4:  Technology Stack & Full-Stack Architecture
+  Slide 5:  Entity-Relationship (ER) Diagram & Cardinalities
+  Slide 6:  Database Schema & 3NF / BCNF Normalization
+  Slide 7:  SQL Views & Key Analytical Queries (Subqueries, JOINs, HAVING)
+  Slide 8:  ACID Transactions & Concurrency Control (FOR UPDATE Locking)
+  Slide 9:  Core Modules Showcase (Dashboard, Products, Suppliers, Purchases)
+  Slide 10: Core Modules Showcase (Sales, Stock Audit Ledger, Storefront Demo)
+  Slide 11: Executive Analytics, Charts & Monthly/Annual PDF Reporting
+  Slide 12: Deployment Architecture (Railway + MySQL 8) & Verification
+  Slide 13: Future Scope & Conclusion
+================================================================================

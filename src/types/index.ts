@@ -111,6 +111,7 @@ export interface Sale {
   total_amount: number;
   notes: string | null;
   created_at: string;
+  items?: SaleItem[];
 }
 
 export interface SaleItem {

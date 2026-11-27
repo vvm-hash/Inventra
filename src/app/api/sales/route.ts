@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool, { formatDbError, query } from '@/lib/db';
-import type { Sale } from '@/types';
+import type { Sale, SaleItem } from '@/types';
 
 const SALE_SORT_MAP: Record<string, string> = {
   date_desc: 'sale_date DESC, sale_id DESC',
@@ -26,8 +26,18 @@ export async function GET(req: NextRequest) {
     if (dateFrom) { sql += ' AND sale_date >= ?'; params.push(dateFrom); }
     if (dateTo) { sql += ' AND sale_date <= ?'; params.push(dateTo); }
     if (search) {
-      sql += ' AND (customer_name LIKE ? OR notes LIKE ? OR CONCAT("S-", sale_id) LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      sql += ` AND (
+        customer_name LIKE ?
+        OR notes LIKE ?
+        OR CONCAT("S-", sale_id) LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM sale_items si
+          JOIN products p ON p.product_id = si.product_id
+          WHERE si.sale_id = sales.sale_id
+            AND (p.product_name LIKE ? OR p.sku_code LIKE ?)
+        )
+      )`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
     if (amountTier === 'small') {
       sql += ' AND total_amount < 25000';
@@ -41,6 +51,32 @@ export async function GET(req: NextRequest) {
     sql += ` ORDER BY ${orderBy}`;
 
     const rows = await query<Sale>(sql, params);
+
+    if (rows.length > 0) {
+      const saleIds = rows.map((r) => r.sale_id);
+      const placeholders = saleIds.map(() => '?').join(', ');
+      const itemRows = await query<SaleItem>(
+        `SELECT si.sale_item_id, si.sale_id, si.product_id,
+                p.product_name, p.sku_code, si.quantity, si.selling_price
+         FROM sale_items si
+         JOIN products p ON p.product_id = si.product_id
+         WHERE si.sale_id IN (${placeholders})
+         ORDER BY si.sale_item_id ASC`,
+        saleIds
+      );
+
+      const itemsBySale = new Map<number, SaleItem[]>();
+      for (const item of itemRows) {
+        const list = itemsBySale.get(item.sale_id);
+        if (list) list.push(item);
+        else itemsBySale.set(item.sale_id, [item]);
+      }
+
+      for (const row of rows) {
+        row.items = itemsBySale.get(row.sale_id) ?? [];
+      }
+    }
+
     return NextResponse.json({ data: rows });
   } catch (err: unknown) {
     return NextResponse.json({ error: formatDbError(err) }, { status: 500 });

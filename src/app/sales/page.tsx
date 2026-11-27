@@ -21,9 +21,6 @@ function fmtCur(n: number) {
 }
 
 interface LineItem { product_id: string; quantity: string; selling_price: string; }
-interface SaleDetail extends Sale {
-  items: Array<{ product_name: string; sku_code: string; quantity: number; selling_price: number }>;
-}
 
 function SalesContent() {
   const searchParams = useSearchParams();
@@ -42,7 +39,7 @@ function SalesContent() {
   const [products, setProducts] = useState<ProductInventorySummary[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
-  const [viewData, setViewData] = useState<SaleDetail | null>(null);
+  const [viewData, setViewData] = useState<Sale | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ customer_name: '', sale_date: today, payment_status: 'PENDING', notes: '' });
@@ -179,7 +176,7 @@ function SalesContent() {
           <div className="flex items-center gap-3 flex-wrap">
             <div className="relative flex-1 min-w-44 max-w-sm">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
-              <input type="text" placeholder="Search customer, S-#, notes…" value={search} onChange={(e) => setSearch(e.target.value)} className="input pl-9 h-9 text-sm" />
+              <input type="text" placeholder="Search customer, product, S-#, notes…" value={search} onChange={(e) => setSearch(e.target.value)} className="input pl-9 h-9 text-sm" />
             </div>
             <FilterToggleButton
               open={filtersOpen}
@@ -245,6 +242,7 @@ function SalesContent() {
                       <tr className="bg-[#F8F7F4]">
                         <th className="table-th">Sale #</th>
                         <th className="table-th">Customer</th>
+                        <th className="table-th">Products / Items</th>
                         <th className="table-th">Date</th>
                         <th className="table-th text-right">Total</th>
                         <th className="table-th">Payment</th>
@@ -257,6 +255,36 @@ function SalesContent() {
                         <CascadeRow key={s.sale_id} index={idx}>
                           <td className="table-td font-mono text-sm text-[#065F46] font-semibold">S-{s.sale_id}</td>
                           <td className="table-td font-medium">{s.customer_name}</td>
+                          <td className="table-td max-w-xs">
+                            {s.items && s.items.length > 0 ? (
+                              <div className="flex flex-col gap-1">
+                                {s.items.slice(0, 3).map((item, itemIdx) => (
+                                  <div
+                                    key={item.sale_item_id ?? `${item.sku_code}-${itemIdx}`}
+                                    className="flex items-center gap-1.5 text-xs leading-snug"
+                                  >
+                                    <span className="text-[#111827] font-medium truncate max-w-[200px]" title={`${item.product_name} (${item.sku_code})`}>
+                                      {item.product_name}
+                                    </span>
+                                    <span className="font-mono text-[11px] font-semibold text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] px-1.5 py-0.2 rounded tabular-nums shrink-0">
+                                      ×{item.quantity}
+                                    </span>
+                                  </div>
+                                ))}
+                                {s.items.length > 3 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleView(s.sale_id)}
+                                    className="self-start text-[11px] font-medium text-[#0F5132] hover:underline"
+                                  >
+                                    +{s.items.length - 3} more {s.items.length - 3 === 1 ? 'item' : 'items'}
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-[#9CA3AF]">—</span>
+                            )}
+                          </td>
                           <td className="table-td tabular-nums text-sm">{s.sale_date}</td>
                           <td className="table-td text-right tabular-nums font-semibold">{fmtCur(s.total_amount)}</td>
                           <td className="table-td"><PaymentStatusBadge status={s.payment_status} /></td>
